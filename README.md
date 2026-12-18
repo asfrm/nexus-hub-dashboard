@@ -1,6 +1,6 @@
 # Nexus Dashboard
 
-An optional local operator interface for Nexus Hub Core. This independent Git project originated from the dashboard in asfrm/nexus-hub-core at af26495. The application embeds its HTML and uses only the Go standard library.
+An optional local operator interface for Nexus Hub Core. This independent Git project originated from the dashboard in asfrm/nexus-hub-core at 4a073c3. The application embeds its HTML and uses only the Go standard library.
 
 ## Start
 
@@ -15,6 +15,12 @@ The dashboard validates sign-in against core and forwards authenticated API requ
 ```
 
 Closing the dashboard does not stop printers, scheduling or the core service. Review bed clearance and job state before using controls. Job recovery and automatic printing are described in the core operations guide.
+
+## Live queue
+
+The queue refreshes every 15 seconds while visible and after successful changes. It shows up to 50 jobs, with uncertain starts first. Choose History to see transitions in the response panel. Older core versions without GET /api/queue can still use the individual job controls.
+
+The live log retains 300 entries. Unexpected WebSocket disconnects retry with a delay of up to 30 seconds. Disconnect stops retries until Connect is selected.
 
 ## Build and test
 

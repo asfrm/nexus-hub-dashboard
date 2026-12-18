@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Nexus Hub Core - Debug Panel</title>
+    <title>Nexus Dashboard</title>
     <style>
         * { margin: 0; padding: 0; box-sizing: border-box; }
         body {
@@ -124,15 +124,22 @@
             border: 1px solid #fff;
             border-radius: 3px;
         }
+        #metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:10px;margin-bottom:16px}
+        #metrics div {border-left:2px solid #4ec9b0;padding:5px 10px;background:#1e1e1e;font:13px system-ui;color:#b5bfca}
+        #metrics strong {display:block;font:600 24px system-ui;color:#f5f7fb}
+        #metrics .attention {border-color:#e1ad60}
+        #metrics .attention strong {color:#ffd698}
+        @media(max-width:850px){body{display:block;overflow:auto;height:auto;padding:12px}.main-col,.side-col{overflow:visible;padding:0}.form-grid{grid-template-columns:1fr!important}#api-response{min-height:180px}}
     </style>
 </head>
 <body>
     <div class="main-col">
-        <h1>🔧 Nexus Hub Core - Debug Panel</h1>
+        <h1>Nexus Dashboard</h1>
 
         <div class="panel">
-            <h2>System Health & Stats</h2>
-            <div id="health-status">
+            <h2>Core health</h2>
+            <div id="metrics" aria-label="Fleet and queue totals"></div>
+            <div id="health-status" role="status">
                 <span class="status disconnected">Checking...</span>
             </div>
             <div style="margin-top: 10px;">
@@ -368,16 +375,27 @@
         }
 
         async function checkHealth() {
+            const status = document.getElementById('health-status');
+            const metrics = document.getElementById('metrics');
             try {
-                const res = await fetch(`${API_BASE}/api/health`);
+                const res = await fetch('/api/health', {signal: AbortSignal.timeout(6000)});
+                if (res.status === 401) throw new Error('Reload to sign in again.');
+                if (res.status === 503) throw new Error('Database unavailable');
+                if (!res.ok) throw new Error('Core unavailable');
                 const data = await res.json();
-                const statusEl = document.getElementById('health-status');
-                const status = data.status === 'healthy' ? 'connected' : 'error';
-                statusEl.innerHTML = `<span class="status ${status}">${data.status}</span>
-                    &nbsp;&nbsp; v${data.version} &nbsp;|&nbsp; Uptime: ${data.uptime} &nbsp;|&nbsp; DB: ${data.database} &nbsp;|&nbsp; Printers: ${data.printers}`;
+                status.textContent = [data.status, data.version, 'Uptime ' + data.uptime, 'Database ' + data.database].join(' · ');
+                const fields = [['printers','Printers'],['printing','Printing'],['pending','Pending'],['offline','Offline'],['uncertain','Unconfirmed']];
+                metrics.replaceChildren(...fields.map(([key,label]) => {
+                    const box = document.createElement('div');
+                    const value = document.createElement('strong');
+                    value.textContent = data[key] ?? '—';
+                    if (['offline','uncertain'].includes(key) && data[key] > 0) box.className = 'attention';
+                    box.append(value, document.createTextNode(label));
+                    return box;
+                }));
             } catch (err) {
-                document.getElementById('health-status').innerHTML = 
-                    `<span class="status error">Error: ${err.message}</span>`;
+                metrics.replaceChildren();
+                status.textContent = err.message;
             }
         }
 
@@ -462,13 +480,16 @@
                     
                     const div = document.createElement('label');
                     div.className = 'ams-slot-row';
-                    div.innerHTML = `
-                        <input type="radio" name="ams_slot" value="${idx}" ${idx === 0 && !spool.empty ? 'checked' : ''} ${spool.empty ? 'disabled' : ''}>
-                        <span class="color-box" style="background-color: ${colorHex}"></span>
-                        <span style="font-size: 12px; color: ${spool.empty ? '#666' : '#d4d4d4'};">
-                            Slot ${idx} - ${material} ${empty}
-                        </span>
-                    `;
+                    const radio = document.createElement('input');
+                    radio.type = 'radio';
+                    radio.name = 'ams_slot';
+                    radio.value = String(idx);
+                    radio.disabled = Boolean(spool.empty);
+                    radio.checked = idx === 0 && !spool.empty;
+                    const color = document.createElement('span');
+                    color.className = 'color-box';
+                    color.style.backgroundColor = colorHex;
+                    div.append(radio, color, document.createTextNode('Slot ' + idx + ' — ' + material + ' ' + empty));
                     container.appendChild(div);
                 });
             } else {
@@ -584,6 +605,7 @@
 
         window.addEventListener('load', () => {
             checkHealth();
+            setInterval(() => { if (!document.hidden) checkHealth(); }, 15000);
             connectWS();
         });
     </script>

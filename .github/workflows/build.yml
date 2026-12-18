@@ -1,0 +1,22 @@
+name: Dashboard
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: go vet ./... && go test -race ./...
+      - name: Build Windows dashboard
+        run: |
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.version=$GITHUB_SHA" -o nexus-dashboard.exe .
+          zip nexus-dashboard-win-x64.zip nexus-dashboard.exe README.md LICENSE ACKNOWLEDGEMENTS.md
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nexus-dashboard-win-x64
+          path: nexus-dashboard-win-x64.zip

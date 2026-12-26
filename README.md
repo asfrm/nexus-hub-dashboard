@@ -22,6 +22,12 @@ The queue refreshes every 15 seconds while visible and after successful changes.
 
 The live log retains 300 entries. Unexpected WebSocket disconnects retry with a delay of up to 30 seconds. Disconnect stops retries until Connect is selected.
 
+## Operator controls
+
+Use a Core version that returns printer actions with `/api/clusters`. Commands appear as accepted until a result arrives by WebSocket or authenticated lookup. Submitted means the command was sent. Check the printer before repeating an operation whose outcome is unknown.
+
+Bambu assignments require a deliberate choice of an external spool or one occupied AMS tray. Disconnecting clears the selection. Tray reports expire after 15 seconds. Automatic Bambu dispatch requires a fresh bed check and explicit external spool confirmation. A blocked job requires a corrected upload.
+
 ## Build and test
 
 Use Go 1.26.2 or newer. No core checkout is required.

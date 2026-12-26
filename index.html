@@ -95,31 +95,44 @@
         .log-warn { color: #dcdcaa; }
         #ws-log { height: 200px; overflow-y: auto; border: 1px solid #3e3e42; margin-top: 10px; }
         
-        /* Modal Styles */
         #ams-modal {
-            display: none; 
-            position: fixed; 
-            top: 0; left: 0; 
-            width: 100%; height: 100%; 
-            background: rgba(0,0,0,0.7); 
-            z-index: 1000; 
-            justify-content: center; 
-            align-items: center;
+            color: inherit;
+            background: #252526;
+            border: 1px solid #666;
+            border-radius: 6px;
+            margin: auto;
+            padding: 20px;
+            width: min(450px, calc(100vw - 32px));
+            max-height: 85vh;
         }
+        #ams-modal::backdrop { background: rgba(0,0,0,0.7); }
+        #ams-modal h2 { margin-top: 0; }
+        #ams-modal fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+        #ams-modal legend { margin-bottom: 8px; font-size: 13px; }
+        #ams-feedback { margin: 10px 0; font-size: 13px; line-height: 1.5; }
+        #ams-confirm:disabled, #command-send:disabled { opacity: 0.6; cursor: not-allowed; }
+        #ams-modal-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
+        #command-results { padding-inline-start: 20px; }
+        #ready-material[hidden] { display: none; }
         .ams-slot-row {
             display: flex;
             align-items: center;
             gap: 10px;
-            padding: 8px;
+            padding: 10px;
             background: #1e1e1e;
             border: 1px solid #3e3e42;
-            margin-bottom: 5px;
+            margin-bottom: 6px;
+            min-height: 44px;
+            font-size: 13px;
+            overflow-wrap: anywhere;
             border-radius: 4px;
             cursor: pointer;
         }
         .ams-slot-row:hover { background: #2d2d30; }
+        .ams-slot-row input { width: auto; flex: none; accent-color: #9cdcfe; }
         .color-box {
             display: inline-block;
+            flex: none;
             width: 20px; height: 20px;
             border: 1px solid #fff;
             border-radius: 3px;
@@ -229,23 +242,15 @@
                 <button type="submit">Bind Bambu Printer</button>
             </form>
 
-            <form onsubmit="submitForm(event, '/api/printers/control', 'POST', 'query')">
+            <form id="command-form" onsubmit="submitForm(event, '/api/printers/control', 'POST', 'query')">
                 <h3>Control Printer</h3>
                 <div class="form-grid">
-                    <div><label>Printer ID</label><input type="number" name="id" required></div>
-                    <div>
-                        <label>Action</label>
-                        <select name="action">
-                            <option value="pause">Pause</option>
-                            <option value="resume">Resume</option>
-                            <option value="stop">Stop</option>
-                            <option value="g28">Home (G28)</option>
-                            <option value="light_on">Light On</option>
-                            <option value="light_off">Light Off</option>
-                        </select>
-                    </div>
+                    <div><label for="command-printer">Printer</label><select id="command-printer" name="id" required onchange="updateCommandActions(true)"></select></div>
+                    <div><label for="command-action">Action</label><select id="command-action" name="action" required onchange="updateCommandButton()"></select></div>
                 </div>
-                <button type="submit">Send Command</button>
+                <button id="command-send" type="submit" disabled>Send Command</button>
+                <p id="command-feedback" role="status"></p>
+                <ul id="command-results" aria-live="polite" aria-label="Recent command results"></ul>
             </form>
         </div>
 
@@ -254,17 +259,19 @@
             <button onclick="fetchData('/api/automation')">Check automatic scheduling</button>
             <button onclick="setAuto(true)">Enable</button>
             <button onclick="setAuto(false)">Disable</button>
-            <form onsubmit="submitForm(event, '/api/printers/ready', 'POST', 'json')">
+            <form id="ready-form" onsubmit="submitForm(event, '/api/printers/ready', 'POST', 'json')">
                 <h3>Allow one automatic print</h3>
-                <label>Printer ID</label><input type="number" min="1" name="printer_id" required>
+                <label for="ready-printer">Printer ID</label><input id="ready-printer" type="number" min="1" name="printer_id" required oninput="updateReadyMaterial(true)">
                 <label><input style="width:auto" type="checkbox" name="bed_clear" value="true" required> I checked the bed is clear and the printer is ready.</label>
+                <label id="ready-material" hidden><input style="width:auto" type="checkbox" name="external_spool" value="true" disabled> I loaded the external spool for this automatic print.</label>
                 <button type="submit">Allow one start within 15 minutes</button>
+                <p id="ready-feedback" role="status"></p>
             </form>
             <form onsubmit="submitForm(event, '/api/jobs/resolve', 'POST', 'json')">
-                <h3>Resolve an unconfirmed start</h3>
+                <h3>Resolve an unconfirmed print</h3>
                 <label>Job ID</label><input type="number" min="1" name="job_id" required>
                 <label><input style="width:auto" type="checkbox" name="confirmed_not_printing" value="true" required> I verified the printer has no active or queued copy.</label>
-                <button type="submit">Mark start failed</button>
+                <button type="submit">Resolve after checking the printer</button>
             </form>
             <button onclick="fetchData('/api/jobs/recovery')">Show unconfirmed and failed starts</button>
             <form onsubmit="submitForm(event, '/api/jobs/events', 'GET', 'query')">
@@ -281,14 +288,15 @@
             <button onclick="fetchData('/api/jobs/list')">Get Active Jobs</button>
             <button onclick="fetchData('/api/jobs/completed')">Get Completed Jobs</button>
 
-            <form onsubmit="submitForm(event, '/api/jobs/assign', 'POST', 'json')">
+            <form id="assign-form" onsubmit="submitForm(event, '/api/jobs/assign', 'POST', 'json')">
                 <h3>Assign Job to Printer</h3>
                 <div class="form-grid cols-3">
-                    <div><label>Job ID</label><input type="number" name="job_id" required></div>
-                    <div><label>Cluster ID</label><input type="number" name="cluster_id" required></div>
-                    <div><label>Printer ID</label><input type="number" name="printer_id" required></div>
+                    <div><label for="assign-job">Job ID</label><input id="assign-job" type="number" min="1" name="job_id" required></div>
+                    <div><label for="assign-cluster">Cluster ID</label><input id="assign-cluster" type="number" min="1" name="cluster_id" required></div>
+                    <div><label for="assign-printer">Printer ID</label><input id="assign-printer" type="number" min="1" name="printer_id" required></div>
                 </div>
-                <button type="submit" class="btn-green">Assign & Start Print</button>
+                <button id="assign-submit" type="submit" class="btn-green">Assign & Start Print</button>
+                <p id="assign-feedback" role="status"></p>
             </form>
         </div>
 
@@ -310,7 +318,7 @@
 
             <form onsubmit="submitForm(event, '/server/files/upload', 'POST', 'file')">
                 <h3>Upload to Moonraker API (/server/files/upload)</h3>
-                <div style="margin-bottom:10px;"><input type="file" name="file" required accept=".gcode,.g"></div>
+                <div style="margin-bottom:10px;"><input type="file" name="file" required accept=".gcode,.g,.3mf"></div>
                 <button type="submit">Upload</button>
             </form>
         </div>
@@ -362,18 +370,19 @@
         </div>
     </div>
 
-    <!-- AMS Selection Modal -->
-    <div id="ams-modal">
-        <div class="panel" style="width: 450px; max-width: 90%;">
-            <h2>Select AMS Spool</h2>
-            <p style="font-size: 12px; margin-bottom: 15px; color: #9cdcfe;">Printer has AMS data. Select which slot to use:</p>
-            <div id="ams-spools-container" style="max-height: 300px; overflow-y: auto; margin-bottom: 15px;"></div>
-            <div style="display: flex; gap: 10px; justify-content: flex-end;">
-                <button class="btn-red" onclick="cancelAmsSelection()">Cancel</button>
-                <button onclick="confirmAmsSelection()">Confirm & Print</button>
-            </div>
+    <dialog id="ams-modal" aria-labelledby="ams-title">
+        <h2 id="ams-title">Choose print material</h2>
+        <fieldset>
+            <legend>Material source</legend>
+            <label class="ams-slot-row"><input id="external-spool" type="radio" name="ams_slot" value="external" onchange="validateMaterial()"> External spool</label>
+            <div id="ams-spools-container"></div>
+        </fieldset>
+        <p id="ams-feedback" role="status"></p>
+        <div id="ams-modal-actions">
+            <button type="button" class="btn-red" onclick="cancelAmsSelection()">Cancel</button>
+            <button id="ams-confirm" type="button" onclick="confirmAmsSelection()" disabled>Confirm &amp; Print</button>
         </div>
-    </div>
+    </dialog>
 
     <script>
         const API_BASE = window.location.origin;
@@ -389,7 +398,8 @@
             try {
                 const response = await fetch('/api/queue', { signal: request.signal });
                 if (!response.ok) throw new Error('Queue unavailable');
-                const { jobs, more } = await response.json();
+                const { jobs: queueJobs, more } = await response.json();
+                const jobs = queueJobs ?? [];
                 if (request !== queueRequest) return;
                 const table = document.createElement('table');
                 const header = table.createTHead().insertRow();
@@ -402,7 +412,7 @@
                 for (const job of jobs) {
                     const row = body.insertRow();
                     row.dataset.state = job.status;
-                    const state = job.manual_only ? 'Pending · manual only' : job.status;
+                    const state = job.blocked ? 'Dispatch blocked' : job.manual_only ? 'Pending · manual only' : job.status;
                     for (const text of [job.id, job.filename, job.printer || job.model, state]) {
                         row.insertCell().textContent = text;
                     }
@@ -410,7 +420,13 @@
                     button.textContent = 'History';
                     button.setAttribute('aria-label', 'History for job ' + job.id);
                     button.onclick = () => fetchData('/api/jobs/events?job_id=' + encodeURIComponent(job.id));
-                    row.insertCell().appendChild(button);
+                    const details = row.insertCell();
+                    if (job.review_reason) {
+                        const reason = document.createElement('p');
+                        reason.textContent = job.review_reason;
+                        details.appendChild(reason);
+                    }
+                    details.appendChild(button);
                 }
                 box.replaceChildren(...(jobs.length ? [table] : []));
                 summary.textContent = (more ? 'Showing 50 jobs' : jobs.length ? jobs.length + ' job' + (jobs.length === 1 ? '' : 's') : 'Queue empty') + ' · Updated ' + new Date().toLocaleTimeString();
@@ -420,8 +436,20 @@
                 summary.textContent = 'Queue unavailable. Check the core connection and version.';
             } finally { clearTimeout(timeout); }
         }
-        const printerAmsData = {}; // Track AMS data by printer ID
-        let pendingAssignRequest = null; // Hold request pending AMS selection
+        let printers = new Map();
+        let inventoryRequest;
+        const printerAmsData = new Map();
+        const materialFreshness = 15000;
+        const commandLabels = {
+            pause: 'Pause', resume: 'Resume', stop: 'Cancel print',
+            estop: 'Emergency stop', g28: 'Home (G28)',
+            light_on: 'Light on', light_off: 'Light off',
+        };
+        const commands = new Map();
+        const earlyResults = new Map();
+        let awaitingAcceptance = 0;
+        let pendingAssignRequest = null;
+        let assignmentInProgress = false;
 
         function wsLog(msg, type = 'info') {
             const logEl = document.getElementById('ws-log');
@@ -469,6 +497,9 @@
             ws.onopen = () => {
                 retryDelay = 1000;
                 refreshQueue();
+                refreshPrinters();
+                refreshCommandResults();
+                updateMaterial();
                 wsLog('Connected', 'info');
                 document.getElementById('ws-status').textContent = 'Connected';
                 document.getElementById('ws-status').className = 'status connected';
@@ -476,6 +507,7 @@
             ws.onclose = () => {
                 wsLog('Disconnected', 'error');
                 ws = null;
+                invalidateMaterialConnection();
                 if (reconnect) {
                     reconnectTimer = setTimeout(connectWS, retryDelay);
                     retryDelay = Math.min(30000, retryDelay * 2);
@@ -487,12 +519,11 @@
                 try {
                     const data = JSON.parse(event.data);
                     
-                    // Intercept PRINTER_STATUS to store AMS info globally
                     if (data.event_type === 'PRINTER_STATUS' && data.payload) {
-                        const pid = data.payload.printer_id || data.payload.id;
-                        if (pid && data.payload.ams_data) {
-                            printerAmsData[pid] = data.payload.ams_data;
-                        }
+                        receivePrinterStatus(data.payload);
+                    }
+                    if (data.event_type === 'COMMAND_RESULT') {
+                        receiveCommandResult(data.payload);
                     }
 
                     wsLog(`[${data.event_type}] ${JSON.stringify(data.payload || data.log || {})}`, 'info');
@@ -503,7 +534,12 @@
             ws.onerror = (err) => wsLog(`WS Error`, 'error');
         }
 
-        function disconnectWS() { reconnect = false; clearTimeout(reconnectTimer); if (ws) ws.close(); }
+        function disconnectWS() {
+            reconnect = false;
+            clearTimeout(reconnectTimer);
+            if (ws) ws.close();
+            invalidateMaterialConnection();
+        }
 
         async function fetchData(endpoint) {
             wsLog(`GET ${endpoint}`, 'info');
@@ -533,63 +569,262 @@
             executeFetch(API_BASE + ep, options);
         }
 
-        // --- AMS Modal Logic ---
-        function showAmsModal(payloadObj, url, options) {
-            const amsData = printerAmsData[payloadObj.printer_id];
+        async function refreshPrinters() {
+            inventoryRequest?.abort();
+            const request = inventoryRequest = new AbortController();
+            const timeout = setTimeout(() => request.abort(), 6000);
+            try {
+                const response = await fetch('/api/clusters', { signal: request.signal });
+                if (!response.ok) throw new Error('Printer list unavailable');
+                const clusters = await response.json();
+                if (request !== inventoryRequest) return;
+                printers = new Map((clusters ?? []).flatMap(cluster =>
+                    (cluster.printers ?? []).map(printer => [printer.id, { ...printer, cluster_id: cluster.id }])));
+            } catch {
+                if (request !== inventoryRequest) return;
+                printers.clear();
+            } finally {
+                clearTimeout(timeout);
+            }
+            const control = document.getElementById('command-printer');
+            const selected = control.value;
+            control.replaceChildren(new Option(printers.size ? 'Choose a printer' : 'No printers available', ''));
+            for (const printer of printers.values()) {
+                control.add(new Option(printer.name + ' (#' + printer.id + ')', printer.id));
+            }
+            control.value = printers.has(Number(selected)) ? selected : '';
+            updateCommandActions();
+            updateReadyMaterial();
+            updateMaterial();
+        }
+
+        function updateCommandActions(reset = false) {
+            const printer = printers.get(Number(document.getElementById('command-printer').value));
+            const actions = document.getElementById('command-action');
+            const supported = Array.isArray(printer?.actions) ? printer.actions : [];
+            const selected = reset ? '' : actions.value;
+            actions.replaceChildren(new Option(supported.length ? 'Choose an action' : 'No actions available', ''));
+            for (const action of supported) {
+                actions.add(new Option(commandLabels[action] ?? action, action));
+            }
+            actions.value = supported.includes(selected) ? selected : '';
+            actions.disabled = supported.length === 0;
+            updateCommandButton();
+        }
+
+        function updateCommandButton() {
+            document.getElementById('command-send').disabled = awaitingAcceptance > 0 || !document.getElementById('command-action').value;
+        }
+
+        function updateReadyMaterial(reset = false) {
+            const printer = printers.get(Number(document.getElementById('ready-printer').value));
+            const label = document.getElementById('ready-material');
+            const checkbox = label.querySelector('input');
+            label.hidden = printer?.printer_type !== 'BAMBULAB';
+            checkbox.disabled = label.hidden;
+            checkbox.required = !label.hidden;
+            if (reset || label.hidden) checkbox.checked = false;
+        }
+
+        const commandMessages = {
+            accepted: 'Accepted by Core. Awaiting a result.',
+            submitted: 'Submitted to the printer. Execution unconfirmed.',
+            rejected: 'Rejected. The provider did not accept the command.',
+            unknown: 'Outcome unknown.',
+        };
+
+        function validCommand(command) {
+            return Number.isSafeInteger(command?.command_id) && command.command_id > 0 &&
+                Number.isSafeInteger(command.printer_id) && typeof command.action === 'string' &&
+                Object.hasOwn(commandMessages, command.state);
+        }
+
+        function renderCommands() {
+            const results = document.getElementById('command-results');
+            const recent = [...commands.values()].reverse().slice(0, 10);
+            results.replaceChildren(...recent.map(command => {
+                const item = document.createElement('li');
+                const action = commandLabels[command.action] ?? command.action;
+                item.textContent = '#' + command.command_id + ' · Printer #' + command.printer_id +
+                    ' · ' + action + '. ' + commandMessages[command.state];
+                return item;
+            }));
+        }
+
+        function receiveCommandResult(result) {
+            if (!validCommand(result) || result.state === 'accepted') return;
+            const current = commands.get(result.command_id);
+            if (!current) {
+                if (awaitingAcceptance && earlyResults.size < 100) earlyResults.set(result.command_id, result);
+                return;
+            }
+            if (current.state === 'accepted' && current.printer_id === result.printer_id && current.action === result.action) {
+                commands.set(result.command_id, result);
+                renderCommands();
+            }
+        }
+
+        async function refreshCommandResult(command) {
+            try {
+                const response = await fetch('/api/commands/' + command.command_id, { signal: AbortSignal.timeout(6000) });
+                if (response.ok) {
+                    const result = await response.json();
+                    if (result?.command_id === command.command_id) receiveCommandResult(result);
+                }
+            } catch {
+                // A missing response leaves the outcome pending until a later refresh.
+            }
+        }
+
+        function refreshCommandResults() {
+            for (const command of commands.values()) {
+                if (command.state === 'accepted') refreshCommandResult(command);
+            }
+        }
+
+        function acceptCommand(command) {
+            commands.set(command.command_id, command);
+            const earlyResult = earlyResults.get(command.command_id);
+            earlyResults.delete(command.command_id);
+            if (earlyResult) receiveCommandResult(earlyResult);
+            renderCommands();
+            if (commands.get(command.command_id).state === 'accepted') refreshCommandResult(command);
+        }
+
+        function receivePrinterStatus(status) {
+            if (ws?.readyState !== WebSocket.OPEN || !Number.isSafeInteger(status?.printer_id)) return;
+            const previous = printerAmsData.get(status.printer_id);
+            const received = Date.now();
+            if (previous && received - previous.received >= materialFreshness) {
+                printerAmsData.delete(status.printer_id);
+                if (pendingAssignRequest?.payloadObj.printer_id === status.printer_id) updateMaterial();
+            }
+            const spools = status.status === 'OFFLINE' ? null : status.ams_data?.spools;
+            if (Array.isArray(spools)) {
+                const trays = new Map();
+                spools.forEach((spool, index) => {
+                    const slot = spool?.slot_id ?? index;
+                    if (spool?.empty === false && Number.isInteger(slot) && slot >= 0 && slot < 16) {
+                        trays.set(String(slot), {
+                            material: spool.material || spool.filament_type || 'Unknown material',
+                            color: spool.color_hex || spool.color || '',
+                        });
+                    }
+                });
+                printerAmsData.set(status.printer_id, { received, trays });
+            } else {
+                printerAmsData.delete(status.printer_id);
+            }
+            if (pendingAssignRequest?.payloadObj.printer_id === status.printer_id) updateMaterial();
+        }
+
+        function invalidateMaterialConnection() {
+            printerAmsData.clear();
+            document.querySelectorAll('input[name="ams_slot"]:checked').forEach(input => { input.checked = false; });
+            updateMaterial();
+        }
+
+        function materialTrays() {
+            const status = printerAmsData.get(pendingAssignRequest?.payloadObj.printer_id);
+            if (ws?.readyState === WebSocket.OPEN && status && Date.now() - status.received < materialFreshness) {
+                return status.trays;
+            }
+            return new Map();
+        }
+
+        function assignmentPrinter(payload) {
+            const printer = printers.get(payload.printer_id);
+            return printer?.cluster_id === payload.cluster_id ? printer : null;
+        }
+
+        function updateMaterial() {
+            if (!pendingAssignRequest) return;
+            const trays = materialTrays();
             const container = document.getElementById('ams-spools-container');
-            container.innerHTML = '';
-            
-            if (amsData.spools && amsData.spools.length > 0) {
-                amsData.spools.forEach((spool, idx) => {
-                    const colorHex = spool.color_hex || spool.color || '#555555';
-                    const material = spool.filament_type || spool.material || 'Unknown';
-                    const empty = spool.empty ? '(Empty)' : '';
-                    
-                    const div = document.createElement('label');
-                    div.className = 'ams-slot-row';
+            const signature = JSON.stringify([...trays]);
+            if (container.dataset.trays !== signature) {
+                const selected = container.querySelector(':checked');
+                const focused = container.contains(document.activeElement);
+                container.dataset.trays = signature;
+                container.replaceChildren(...[...trays].map(([slot, tray]) => {
+                    const label = document.createElement('label');
+                    label.className = 'ams-slot-row';
                     const radio = document.createElement('input');
                     radio.type = 'radio';
                     radio.name = 'ams_slot';
-                    radio.value = String(idx);
-                    radio.disabled = Boolean(spool.empty);
-                    radio.checked = idx === 0 && !spool.empty;
+                    radio.value = slot;
+                    radio.dataset.tray = JSON.stringify(tray);
+                    radio.checked = selected?.value === slot && selected.dataset.tray === radio.dataset.tray;
+                    radio.onchange = validateMaterial;
                     const color = document.createElement('span');
                     color.className = 'color-box';
-                    color.style.backgroundColor = colorHex;
-                    div.append(radio, color, document.createTextNode('Slot ' + idx + ' — ' + material + ' ' + empty));
-                    container.appendChild(div);
-                });
-            } else {
-                container.innerHTML = `<p style="font-size: 12px; color: #f48771;">No spool data found in AMS.</p>`;
+                    color.style.backgroundColor = tray.color;
+                    label.append(radio, color, document.createTextNode('AMS slot ' + slot + ' · ' + tray.material));
+                    return label;
+                }));
+                if (focused) (container.querySelector(':checked') ?? document.getElementById('external-spool')).focus();
             }
+            validateMaterial();
+        }
 
+        function validateMaterial() {
+            if (!pendingAssignRequest) return null;
+            const printer = assignmentPrinter(pendingAssignRequest.payloadObj);
+            const connected = ws?.readyState === WebSocket.OPEN;
+            const available = connected && printer?.printer_type === 'BAMBULAB';
+            const selected = document.querySelector('input[name="ams_slot"]:checked');
+            const trays = materialTrays();
+            const valid = available && selected && (selected.value === 'external' ||
+                JSON.stringify(trays.get(selected.value)) === selected.dataset.tray);
+            if (!available && selected) selected.checked = false;
+            document.getElementById('external-spool').disabled = !available;
+            document.querySelectorAll('#ams-spools-container input').forEach(input => { input.disabled = !available; });
+            document.getElementById('ams-confirm').disabled = !valid;
+            const feedback = document.getElementById('ams-feedback');
+            const message = !connected ? 'Live status disconnected. Reconnect and choose material again.' :
+                !available ? 'Printer unavailable. Cancel and check the printer and cluster IDs.' :
+                trays.size === 0 ? 'No fresh occupied AMS trays. Choose the external spool if one is loaded.' :
+                'Choose the external spool or an occupied AMS tray.';
+            if (feedback.textContent !== message) feedback.textContent = message;
+            return valid ? selected.value : null;
+        }
+
+        function showAmsModal(payloadObj, url, options) {
             pendingAssignRequest = { payloadObj, url, options };
-            document.getElementById('ams-modal').style.display = 'flex';
+            document.querySelectorAll('input[name="ams_slot"]:checked').forEach(input => { input.checked = false; });
+            updateMaterial();
+            document.getElementById('ams-modal').showModal();
         }
 
         function cancelAmsSelection() {
-            document.getElementById('ams-modal').style.display = 'none';
             pendingAssignRequest = null;
+            document.getElementById('ams-modal').close();
         }
 
-        async function confirmAmsSelection() {
-            if (!pendingAssignRequest) return;
-            
-            const selectedSlot = document.querySelector('input[name="ams_slot"]:checked');
-            if (selectedSlot) {
-                const slotIdx = parseInt(selectedSlot.value);
-                pendingAssignRequest.payloadObj.use_ams = true;
-                pendingAssignRequest.payloadObj.ams_mapping = [slotIdx];
+        async function sendAssignment(payload, url, options) {
+            assignmentInProgress = true;
+            const button = document.getElementById('assign-submit');
+            button.disabled = true;
+            try {
+                const response = await executeFetch(url, { ...options, body: JSON.stringify(payload) });
+                document.getElementById('assign-feedback').textContent = response.ok ?
+                    'Assignment request accepted. Check the queue for its status.' : response.message;
+            } finally {
+                button.disabled = false;
+                assignmentInProgress = false;
             }
+        }
 
+        function confirmAmsSelection() {
+            if (!pendingAssignRequest || assignmentInProgress) return;
+            updateMaterial();
+            const selected = validateMaterial();
+            if (selected === null) return;
             const { payloadObj, url, options } = pendingAssignRequest;
-            options.body = JSON.stringify(payloadObj);
-            
-            document.getElementById('ams-modal').style.display = 'none';
-            pendingAssignRequest = null;
-
-            wsLog(`[POST] /api/jobs/assign (AMS Slot Selected)`, 'info');
-            executeFetch(url, options);
+            payloadObj.use_ams = selected !== 'external';
+            if (payloadObj.use_ams) payloadObj.ams_mapping = [Number(selected)];
+            cancelAmsSelection();
+            sendAssignment(payloadObj, url, options);
         }
 
         function setAuto(enabled) {
@@ -599,83 +834,158 @@
         }
 
         async function executeFetch(url, options) {
+            const endpoint = new URL(url, API_BASE).pathname;
+            const commandRequest = options.method === 'POST' && endpoint === '/api/printers/control';
+            const commandFeedback = document.getElementById('command-feedback');
+            if (commandRequest) {
+                awaitingAcceptance++;
+                updateCommandButton();
+                commandFeedback.textContent = 'Sending command request…';
+            }
             try {
                 const res = await fetch(url, options);
-                if (res.ok && options.method === 'POST') { refreshQueue(); checkHealth(); }
-                const text = res.status === 204 ? 'Confirmed' : await res.text();
-                try {
-                    const data = JSON.parse(text);
-                    document.getElementById('api-response').textContent = JSON.stringify(data, null, 2);
-                } catch(err) {
-                    document.getElementById('api-response').textContent = text;
+                const text = res.status === 204 ? 'Request completed.' : await res.text();
+                let data;
+                try { data = JSON.parse(text); } catch { /* Response may be plain text. */ }
+                let message = data === undefined ? text : JSON.stringify(data, null, 2);
+                if (commandRequest) {
+                    if (res.status === 202 && validCommand(data) && data.state === 'accepted') {
+                        acceptCommand(data);
+                        commandFeedback.textContent = 'Core accepted command #' + data.command_id + '.';
+                    } else if (res.ok) {
+                        message = 'Command outcome unverified. Core did not return a command ID.';
+                        commandFeedback.textContent = message;
+                    } else {
+                        commandFeedback.textContent = 'Command request failed (HTTP ' + res.status + '). ' + text.trim();
+                    }
                 }
-                
-                if (!res.ok) {
-                    wsLog(`Response Error: ${res.status} ${res.statusText}`, 'error');
+                document.getElementById('api-response').textContent = message;
+                if (res.ok && options.method === 'POST') {
+                    refreshQueue();
+                    checkHealth();
+                    if (endpoint.startsWith('/api/clusters/') || ['/api/printers/add', '/api/bambu/bind'].includes(endpoint)) {
+                        refreshPrinters();
+                    }
                 }
+                if (!res.ok) wsLog('Response Error: ' + res.status + ' ' + res.statusText, 'error');
+                return res.ok ? { ok: true } : { ok: false, message: 'HTTP ' + res.status + ' · ' + (text.trim() || res.statusText) };
             } catch (err) {
-                document.getElementById('api-response').textContent = `Fetch Error: ${err.message}`;
-                wsLog(`Fetch Error: ${err.message}`, 'error');
+                const message = 'Response unavailable. Check printer and queue status before retrying.';
+                if (commandRequest) commandFeedback.textContent = message;
+                document.getElementById('api-response').textContent = 'Fetch Error: ' + err.message;
+                wsLog('Fetch Error: ' + err.message, 'error');
+                return { ok: false, message };
+            } finally {
+                if (commandRequest) {
+                    if (--awaitingAcceptance === 0) earlyResults.clear();
+                    updateCommandButton();
+                }
             }
+        }
+
+        const booleanFields = {
+            '/api/printers/ready': ['bed_clear', 'external_spool'],
+            '/api/jobs/resolve': ['confirmed_not_printing'],
+            '/api/jobs/requeue': ['confirmed_not_printing'],
+        };
+
+        function serializeForm(formData, endpoint) {
+            const obj = {};
+            for (const [field, value] of formData.entries()) {
+                if (value === '') continue;
+                if (['id', 'cluster_id', 'printer_id', 'job_id', 'assigned_printer_id'].includes(field)) {
+                    obj[field] = Number(value);
+                } else if (field === 'total_weight_g') {
+                    obj[field] = Number(value);
+                } else if (booleanFields[endpoint]?.includes(field)) {
+                    obj[field] = value === 'true';
+                } else {
+                    obj[field] = value;
+                }
+            }
+            return obj;
         }
 
         async function submitForm(e, endpoint, method, format) {
             e.preventDefault();
             const formData = new FormData(e.target);
             let url = API_BASE + endpoint;
-            let options = { method };
+            const options = { method };
 
             if (format === 'query') {
                 const params = new URLSearchParams();
-                for (let [k, v] of formData.entries()) {
-                    if (v !== '') params.append(k, v);
+                for (const [field, value] of formData.entries()) {
+                    if (value !== '') params.append(field, value);
                 }
-                const queryString = params.toString();
-                if (queryString) url += '?' + queryString;
+                if (endpoint === '/api/printers/control') {
+                    const printer = printers.get(Number(params.get('id')));
+                    if (!printer?.actions?.includes(params.get('action'))) return;
+                }
+                const query = params.toString();
+                if (query) url += '?' + query;
             } else if (format === 'file') {
                 options.body = formData;
             } else if (format === 'json') {
-                const obj = {};
-                for (let [k, v] of formData.entries()) {
-                    if (v === '') continue;
-                    
-                    // Specific field type conversions
-                    if (['id', 'cluster_id', 'printer_id', 'job_id', 'assigned_printer_id'].includes(k)) {
-                        obj[k] = parseInt(v);
-                    } else if (k === 'total_weight_g') {
-                        obj[k] = parseFloat(v);
-                    } else if (v === 'true') {
-                        obj[k] = true;
-                    } else if (v === 'false') {
-                        obj[k] = false;
-                    } else {
-                        // DON'T parse 'extra' as JSON, backend expects a string containing JSON
-                        obj[k] = v;
-                    }
-                }
-
-                // Intercept Assignment if AMS data exists for printer
-                if (endpoint === '/api/jobs/assign') {
-                    const pid = obj.printer_id;
-                    if (printerAmsData[pid] && printerAmsData[pid].spools) {
-                        showAmsModal(obj, url, options);
-                        return; // Halt normal execution, wait for modal
-                    }
-                }
-
+                const payload = serializeForm(formData, endpoint);
                 options.headers = { 'Content-Type': 'application/json' };
-                options.body = JSON.stringify(obj);
+                if (endpoint === '/api/jobs/assign') {
+                    if (assignmentInProgress || pendingAssignRequest) return;
+                    const feedback = document.getElementById('assign-feedback');
+                    const printer = assignmentPrinter(payload);
+                    if (!printer || !['BAMBULAB', 'MOONRAKER'].includes(printer.printer_type)) {
+                        feedback.textContent = 'Printer unavailable. Check the printer and cluster IDs.';
+                        return;
+                    }
+                    feedback.textContent = '';
+                    if (printer.printer_type === 'BAMBULAB') {
+                        showAmsModal(payload, url, options);
+                    } else {
+                        sendAssignment(payload, url, options);
+                    }
+                    return;
+                }
+                if (endpoint === '/api/printers/ready') {
+                    const feedback = document.getElementById('ready-feedback');
+                    const printer = printers.get(payload.printer_id);
+                    if (!printer || (printer.printer_type === 'BAMBULAB' && payload.external_spool !== true)) {
+                        feedback.textContent = !printer ? 'Printer unavailable. Check the printer ID.' :
+                            'Confirm the external spool is loaded before allowing an automatic Bambu print.';
+                        return;
+                    }
+                    const button = e.target.querySelector('button[type="submit"]');
+                    button.disabled = true;
+                    options.body = JSON.stringify(payload);
+                    const response = await executeFetch(url, options);
+                    feedback.textContent = response.ok ? 'Clearance recorded for one start.' : response.message;
+                    if (response.ok) e.target.reset();
+                    updateReadyMaterial();
+                    button.disabled = false;
+                    return;
+                }
+                options.body = JSON.stringify(payload);
             }
 
-            wsLog(`[${method}] ${endpoint}`, 'info');
+            wsLog('[' + method + '] ' + endpoint, 'info');
             executeFetch(url, options);
         }
 
-        window.addEventListener('load', () => {
+        function refreshDashboard() {
+            if (document.hidden) return;
             checkHealth();
             refreshQueue();
-            setInterval(() => { if (!document.hidden) { checkHealth(); refreshQueue(); } }, 15000);
-            document.addEventListener('visibilitychange', () => { if (!document.hidden) { checkHealth(); refreshQueue(); } });
+            refreshPrinters();
+            refreshCommandResults();
+        }
+
+        window.addEventListener('load', () => {
+            document.getElementById('ams-modal').addEventListener('cancel', event => {
+                event.preventDefault();
+                cancelAmsSelection();
+            });
+            refreshDashboard();
+            setInterval(refreshDashboard, 15000);
+            setInterval(updateMaterial, 1000);
+            document.addEventListener('visibilitychange', refreshDashboard);
             connectWS();
         });
     </script>

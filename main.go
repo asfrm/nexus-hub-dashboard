@@ -48,17 +48,17 @@ func dashboard(address string) (http.Handler, error) {
 		w.Header().Set("Cache-Control", "no-store")
 		host, _, _ := net.SplitHostPort(r.Host)
 		if host != "localhost" && !net.ParseIP(host).IsLoopback() {
-			http.Error(w, "local host required", 403)
+			http.Error(w, "local host required", http.StatusForbidden)
 			return
 		}
 		if o := r.Header.Get("Origin"); o != "" && o != "http://"+r.Host {
-			http.Error(w, "origin denied", 403)
+			http.Error(w, "origin denied", http.StatusForbidden)
 			return
 		}
 		path := r.URL.Path
 		if path == "/" || path == "/index.html" || path == "/debug.html" {
 			if r.Method != "GET" && r.Method != "HEAD" {
-				http.Error(w, "GET required", 405)
+				http.Error(w, "GET required", http.StatusMethodNotAllowed)
 				return
 			}
 			// Validate the browser login with core without saving the key in the add-on.
@@ -69,21 +69,21 @@ func dashboard(address string) (http.Handler, error) {
 			req.Header.Set("X-Api-Key", r.Header.Get("X-Api-Key"))
 			resp, err := transport.RoundTrip(req)
 			if err != nil {
-				http.Error(w, "Cannot reach Nexus Hub Core. Start core and reload.", 502)
+				http.Error(w, "Cannot reach Nexus Hub Core. Start core and reload.", http.StatusBadGateway)
 				return
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 			if resp.StatusCode == 401 {
 				w.Header().Set("WWW-Authenticate", `Basic realm="Nexus"`)
-				http.Error(w, "Sign in as nexus with the core API key.", 401)
+				http.Error(w, "Sign in as nexus with the core API key.", http.StatusUnauthorized)
 				return
 			}
 			if resp.StatusCode != 200 && resp.StatusCode != 503 {
-				http.Error(w, "Unexpected core response", 502)
+				http.Error(w, "Unexpected core response", http.StatusBadGateway)
 				return
 			}
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			w.Write(page)
+			_, _ = w.Write(page)
 			return
 		}
 		if path == "/ws" || path == "/server/files/upload" || strings.HasPrefix(path, "/api/") || strings.HasPrefix(path, "/uploads/thumbnails/") {
@@ -117,7 +117,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	srv := &http.Server{Handler: handler, ReadHeaderTimeout: 5 * time.Second, IdleTimeout: time.Minute, ReadTimeout: 5 * time.Minute}
-	go func() { <-ctx.Done(); srv.Close() }()
+	go func() { <-ctx.Done(); _ = srv.Close() }()
 	log.Printf("Nexus Dashboard %s at http://%s/ (core %s)", version, *addr, *core)
 	if err = srv.Serve(listener); err != nil && err != http.ErrServerClosed {
 		log.Fatal(err)

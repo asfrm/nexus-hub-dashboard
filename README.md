@@ -2,6 +2,8 @@
 
 An optional local operator interface for Nexus Hub Core. This independent Git project originated from the dashboard in asfrm/nexus-hub-core at 4a073c3. The application embeds its HTML and uses only the Go standard library.
 
+> AI Generated.
+
 ## Start
 
 1. Start Nexus Hub Core with its own API key. The default core endpoint is 127.0.0.1:8080.
